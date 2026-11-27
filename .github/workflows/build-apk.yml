@@ -1,22 +1,18 @@
-name: Build CleanYourTV APK (test only)
+name: Build CleanYourTV APK (persistent signing)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build launcher APK
+    name: Build signed launcher APK
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out upstream CleanYourTV at verified revision
+      - name: Check out pinned upstream CleanYourTV 3.6
         uses: actions/checkout@v4
         with:
           repository: Gathin23/cleanyourtv
@@ -38,30 +34,76 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build APK only (no TV commands)
+      - name: Require persistent signing secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$SIGNING_PASSWORD" ]]; then
+            echo "::error::Set SIGNING_KEYSTORE_BASE64 and SIGNING_PASSWORD repository Actions secrets first."
+            exit 1
+          fi
+          KEYSTORE_FILE="$RUNNER_TEMP/cleanyourtv-signing.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          echo "SIGNING_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Configure release build with persistent signing
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          file = Path('upstream/launcher/app/build.gradle')
+          source = file.read_text()
+          anchor = "    buildTypes {"
+          assert source.count(anchor) == 1
+          assert source.count("signingConfig signingConfigs.debug") == 1
+          config = """    signingConfigs {
+                  persistent {
+                      storeFile file(System.getenv('SIGNING_KEYSTORE_FILE'))
+                      storePassword System.getenv('SIGNING_PASSWORD')
+                      keyAlias 'cleanyourtv'
+                      keyPassword System.getenv('SIGNING_PASSWORD')
+                  }
+              }
+
+          """
+          source = source.replace(anchor, config + anchor)
+          source = source.replace('signingConfig signingConfigs.debug',
+                                  'signingConfig signingConfigs.persistent')
+          file.write_text(source)
+          PY
+
+      - name: Build APK only; never connect to TV
         working-directory: upstream/launcher
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
 
-      - name: Check built app version
-        run: |
-          grep -q "versionCode 15" upstream/launcher/app/build.gradle
-          grep -q "versionName '3.6'" upstream/launcher/app/build.gradle
-
-      - name: Stage APK and calculate SHA-256
+      - name: Verify expected version and APK signature
         shell: bash
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           set -euo pipefail
+          grep -q "versionCode 15" upstream/launcher/app/build.gradle
+          grep -q "versionName '3.6'" upstream/launcher/app/build.gradle
           mkdir -p output
-          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk output/CleanYourTV-Xiaomi-test-v3.6.apk
-          sha256sum output/CleanYourTV-Xiaomi-test-v3.6.apk > output/SHA256SUMS.txt
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs output/CleanYourTV-Xiaomi-test-v3.6.apk > output/APK-SIGNATURE.txt
+          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk output/CleanYourTV-Xiaomi-v3.6-signed.apk
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$apksigner" verify --print-certs output/CleanYourTV-Xiaomi-v3.6-signed.apk > output/APK-SIGNATURE.txt
+          keytool -list -v -keystore "$SIGNING_KEYSTORE_FILE" -storepass "$SIGNING_PASSWORD" -alias cleanyourtv |
+             grep -F "SHA256:" | head -1 | sed 's/^[[:space:]]*//' > output/KEYSTORE-CERTIFICATE-SHA256.txt
+          sha256sum output/CleanYourTV-Xiaomi-v3.6-signed.apk > output/SHA256SUMS.txt
 
-      - name: Upload installation package
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: CleanYourTV-Xiaomi-test-v3.6
+          name: CleanYourTV-Xiaomi-v3.6-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
