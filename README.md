@@ -1,39 +1,26 @@
 # CleanYourTV-Xiaomi
 
-Bezpieczny build testowego APK launchera [CleanYourTV](https://github.com/Gathin23/cleanyourtv) dla Xiaomi TV Box S (3. generacja).
+Osobny projekt bezpiecznej kompilacji [CleanYourTV](https://github.com/Gathin23/cleanyourtv) dla Xiaomi TV Box S 3. generacji.
 
-## Zakres
-- GitHub Actions **jedynie kompiluje APK** z kodu upstream i udostępnia je jako artefakt.
-- Nie łączy się z urządzeniem, nie wykonuje ADB, debloatu ani zmiany launchera HOME.
-- Wersja źródłowa upstream: `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`; aplikacja upstream: 3.6, `com.gathin.tvhome`.
-- APK jest podpisane kluczem debug Gradle zgodnie z konfiguracją upstream; nadaje się do lokalnego testowania, nie do publikacji w sklepie. **Runner GitHub może wygenerować nowy klucz debug przy każdej kompilacji. Instalacja v3.6 na istniejącej v3.5 może zostać odrzucona z powodu różnic podpisu. Nie odinstalowuj v3.5 bez zabezpieczenia ustawień.** Artefakt zawiera `APK-SIGNATURE.txt` z odciskiem certyfikatu nowego APK.
+## Trwały podpis APK
+Od 27 listopada 2026 workflow wykorzystuje **prywatny stały klucz podpisujący APK**, zamiast debugowego klucza generowanego przy każdym uruchomieniu runnera. Klucz **nie jest przechowywany w publicznym repozytorium**.
 
-## Budowanie
-1. Otwórz [Actions](https://github.com/piotrcz85-sys/CleanYourTV-Xiaomi/actions).
-2. Wybierz **Build CleanYourTV APK (test only)**, następnie **Run workflow** (lub sprawdź automatyczne uruchomienie po dodaniu workflow).
-3. Po zakończeniu ze statusem **Success** otwórz run i pobierz artefakt **CleanYourTV-Xiaomi-test-v3.6**.
-4. Rozpakuj ZIP na telefonie i wybierz `CleanYourTV-Xiaomi-test-v3.6.apk` w Xiaomi TV Manager > Instalator APK.
+Przed pierwszym uruchomieniem skonfiguruj w repozytorium: **Settings > Secrets and variables > Actions > New repository secret**:
 
-Nie wolno uruchamiać upstream `launcher/build-and-install.sh` jako części testu: może wprowadzać zmiany HOME. APK należy instalować wyłącznie jako dodatkową aplikację.
+- `SIGNING_KEYSTORE_BASE64` — zawartość pliku `SIGNING_KEYSTORE_BASE64.txt` z prywatnego pakietu klucza otrzymanego od asystenta.
+- `SIGNING_PASSWORD` — zawartość `SIGNING_PASSWORD.txt` z tego pakietu.
 
-## Bezpieczna weryfikacja przez ADB
-Przed instalacją w Xiaomi TV Manager > Konsola ADB zapisz wyniki:
-```sh
-cmd package resolve-activity --user 0 --brief -a android.intent.action.MAIN -c android.intent.category.HOME
-pm list packages -d --user 0
-```
-Po instalacji:
-```sh
-pm list packages com.gathin.tvhome
-cmd package resolve-activity --user 0 --brief -a android.intent.action.MAIN -c android.intent.category.HOME
-```
-Nie zmieniaj domyślnego HOME. W razie okna wyboru pozostaw Android TV Home jako domyślny. W niektórych systemach dodanie kolejnego kandydata HOME może wywołać okno wyboru pomimo braku zmian w ustawieniach.
+Zachowaj prywatny `.jks` oraz hasło w bezpiecznym miejscu poza repozytorium. Utrata klucza uniemożliwi podpisanie późniejszych aktualizacji zgodnym certyfikatem.
 
-## Usuwanie wyłącznie testowego launchera
-Po potwierdzeniu identyfikatora pakietu:
-```sh
-pm uninstall --user 0 com.gathin.tvhome
-```
-Nie wyłączaj Google TV Home, Android TV Home ani setupwraith jako części tego testu.
+## Budowa
+1. Po zapisaniu obydwu sekretów otwórz [Actions](https://github.com/piotrcz85-sys/CleanYourTV-Xiaomi/actions).
+2. Wybierz **Build CleanYourTV APK (persistent signing)**, następnie **Run workflow**.
+3. Po pomyślnym zakończeniu pobierz `CleanYourTV-Xiaomi-v3.6-signed` z sekcji Artifacts.
+4. ZIP zawiera `CleanYourTV-Xiaomi-v3.6-signed.apk`, `APK-SIGNATURE.txt`, `SHA256SUMS.txt` i `KEYSTORE-CERTIFICATE-SHA256.txt`.
 
-Kod CleanYourTV należy do jego autorów. Informacje licencyjne są dostępne w repozytorium upstream.
+Kompilacja jest przypięta do oficjalnego CleanYourTV 3.6 (commit `f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b`). Wersja aplikacji: `3.6`, `versionCode=15`, pakiet `com.gathin.tvhome`.
+
+**Uwaga przy pierwszej migracji:** zainstalowana wcześniej wersja 3.6 została podpisana innym kluczem. Wymaga to jednorazowej migracji: najpierw potwierdź działający APK z nowym podpisem i drogę powrotu do starego HOME; następnie przełącz HOME na Android TV Home, odinstaluj starą aplikację dla wszystkich użytkowników Androida (na tym urządzeniu wcześniej 0 oraz 10), zainstaluj podpisane APK i dopiero po testach przywróć CleanYourTV jako HOME. Nigdy nie odinstalowuj działającego domyślnego launchera.
+
+## Bezpieczeństwo
+Workflow **wyłącznie buduje APK**. Nie łączy się z Xiaomi przez ADB, nie debloatuje urządzenia i nie zmienia HOME. Nie wstawiaj żadnej treści prywatnych plików klucza do Issue, README, Pull Request ani kodu repozytorium.
