@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Gathin23/cleanyourtv
-          ref: ddc3b2cdce299a5f30aa2da2437edc40f3cf6f2e
+          ref: f63a1ebcdcd63aae1ec1b6f62aa4d2a6858c116b
           path: upstream
           persist-credentials: false
 
@@ -44,18 +44,24 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
 
+      - name: Check built app version
+        run: |
+          grep -q "versionCode 15" upstream/launcher/app/build.gradle
+          grep -q "versionName '3.6'" upstream/launcher/app/build.gradle
+
       - name: Stage APK and calculate SHA-256
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p output
-          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk output/CleanYourTV-Xiaomi-test-v3.5.apk
-          sha256sum output/CleanYourTV-Xiaomi-test-v3.5.apk > output/SHA256SUMS.txt
+          cp upstream/launcher/app/build/outputs/apk/release/app-release.apk output/CleanYourTV-Xiaomi-test-v3.6.apk
+          sha256sum output/CleanYourTV-Xiaomi-test-v3.6.apk > output/SHA256SUMS.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs output/CleanYourTV-Xiaomi-test-v3.6.apk > output/APK-SIGNATURE.txt
 
       - name: Upload installation package
         uses: actions/upload-artifact@v4
         with:
-          name: CleanYourTV-Xiaomi-test-v3.5
+          name: CleanYourTV-Xiaomi-test-v3.6
           path: output/
           if-no-files-found: error
           retention-days: 14
